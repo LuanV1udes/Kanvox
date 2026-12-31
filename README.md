@@ -3,11 +3,38 @@
 Sistema web de gerenciamento de projetos com transcrição de áudio para relatórios (Whisper).
 Trabalho de Graduação — Fatec Ourinhos, ADS. O documento completo do projeto está em [docs/PROJETO_KANVOX.md](docs/PROJETO_KANVOX.md).
 
+**Versão da defesa:** tag `v1.0-defesa` (dezembro/2026).
+
+## O que o Kanvox faz
+
+- **Contas e perfis:** cadastro e login com JWT, recuperação de senha por e-mail, edição de perfil (nome e senha) e senha forte no cadastro. Os e-mails são normalizados (minúsculas), então `Maria@x.com` e `maria@x.com` são a mesma conta.
+- **Projetos com papéis por projeto:** Gestor, Membro e Observador. O convite fica **pendente** até o convidado aceitar ou recusar.
+- **Quadro Kanban:** colunas A Fazer, Em Andamento, Bloqueado, Em Revisão e Concluído, com arrastar e soltar, prioridade (baixa, média, alta), **vários responsáveis por tarefa**, **dependência entre tarefas** (sem ciclos), filtro do quadro e indicadores de tarefas bloqueadas e atrasadas.
+- **Devolutiva na tarefa:** comentários, anexos (até 10 MB) e **histórico de atividade** gerado automaticamente.
+- **Linha do tempo:** tarefas abertas agrupadas por prazo (atrasadas, hoje, esta semana, mais adiante, sem prazo).
+- **Notificações:** sino na tela, com rotina automática que avisa sobre prazos vencidos.
+- **Relatórios narrados por voz:** o Gestor grava o áudio, o **Whisper local** transcreve, ele revisa o texto e salva. O relatório pode ser exportado em **PDF**.
+
+## Estrutura do repositório
+
+| Pasta | O que tem |
+|---|---|
+| `src/main/java/br/edu/fatec/kanvox/` | Backend (Spring Boot): `controlador`, `servico`, `repositorio`, `modelo`, `config` |
+| `src/main/resources/static/` | Frontend em HTML/CSS/JS puro |
+| `src/test/` | Testes JUnit (71 testes) |
+| `transcritor/` | Servidor Python com o Whisper local — ver [transcritor/README.md](transcritor/README.md) |
+| `deploy/`, `deploy.ps1`, `deploy-notebook.ps1` | Arquivos e scripts de implantação |
+| `docs/` | Documento do projeto e estudo de migração para servidor único |
+| `Diagramas/` | Diagramas UML, ER e de fluxo (arquivos `.png` e fontes `.asta`) |
+| `PrintsTelas/` | Capturas das telas do sistema |
+| `Templetes-Documentações/` | Templates do TG e os slides da defesa |
+
 ## Requisitos para rodar
 
 - **[Java 21 (JDK)](https://adoptium.net/)** — confira com `java -version`; precisa ser o JDK (não só o JRE), porque o Maven compila o projeto. O Maven em si já vem embutido pelo wrapper `mvnw`, não precisa instalar separado.
 - **[PostgreSQL](https://www.postgresql.org/download/)** local (o projeto foi feito e testado na versão 18) — ver seção [Banco de dados](#banco-de-dados) abaixo.
 - **[Git](https://git-scm.com/downloads)** para clonar o repositório.
+- **[Python 3.10+](https://www.python.org/downloads/)** — só para a transcrição de áudio dos relatórios, que roda localmente com o Whisper (ver [transcritor/README.md](transcritor/README.md)). Sem ele o resto do sistema funciona normalmente.
 - **[VS Code](https://code.visualstudio.com/)** (opcional, mas é o editor usado no projeto) — ver seção [Configurar o VS Code](#configurar-o-vs-code) abaixo.
 - **(Opcional) SMTP para recuperação de senha** — sem isso, o "Esqueceu sua senha?" ainda funciona (gera o token normalmente), só não envia o e-mail de verdade; o erro fica só no log (degradação graciosa). Para enviar de verdade, gere uma ["senha de app"](https://myaccount.google.com/apppasswords) no Gmail (não a senha normal da conta) e defina como mostrado abaixo.
 
@@ -66,6 +93,9 @@ copy .env.example .env
 | `CHAVE_JWT` | Não em dev, sim em produção | Chave de assinatura dos tokens JWT |
 | `TRANSCRICAO_URL`, `TRANSCRICAO_MODELO`, `TRANSCRICAO_CHAVE_API` | Não | Só para usar a API da Groq no lugar do [transcritor local](transcritor/README.md) (que é o padrão e não precisa de nada aqui) |
 | `SMTP_USUARIO`, `SMTP_SENHA` | Só para envio real de e-mail | Conta e senha de app do Gmail |
+| `KANVOX_URL_BASE` | Não em dev, sim em produção | Endereço público usado no link de redefinição de senha (em produção, o domínio com `https://`) |
+| `SERVER_PORT` | Não | Porta do servidor (padrão `8080`) |
+| `SERVER_ADDRESS` | Não em dev, sim em produção | Em produção use `127.0.0.1`, deixando o Caddy como único ponto exposto |
 
 ## Como rodar a aplicação
 
@@ -75,13 +105,15 @@ Pelo terminal (na raiz do projeto) — ou use o botão **Run** do VS Code, expli
 .\mvnw.cmd spring-boot:run
 ```
 
-Abra **http://localhost:8765** no navegador (porta definida por `SERVER_PORT` no `.env`; sem essa variável o padrão é 8080) — a página inicial aparece, apresentando o sistema. O frontend é HTML/CSS/JS puro, servido pelo próprio Spring Boot a partir de `src/main/resources/static/` (sem build, sem npm — a única biblioteca é o SortableJS, um arquivo local em `js/sortable.min.js`).
+Abra **http://localhost:8080** no navegador (a porta padrão é 8080; para mudar, defina `SERVER_PORT` no `.env`) — a página inicial aparece, apresentando o sistema. O frontend é HTML/CSS/JS puro, servido pelo próprio Spring Boot a partir de `src/main/resources/static/` (sem build, sem npm — a única biblioteca é o SortableJS, um arquivo local em `js/sortable.min.js`).
 
-**Telas:** página inicial (`index.html`) → login/cadastro (`login.html`) → lista de projetos (`projetos.html`) → página do projeto (`projeto.html`) com o quadro Kanban (drag-and-drop, atualizado por polling a cada 5s), membros, notificações (sino no topo) e relatórios com narração por voz (gravação pelo microfone → transcrição → revisão → salvar).
+**Telas:** página inicial (`index.html`) → login/cadastro (`login.html`) → lista de projetos (`projetos.html`) → página do projeto (`projeto.html`) com o quadro Kanban (drag-and-drop e filtro, atualizado por polling a cada 5s), membros, linha do tempo, notificações (sino) e relatórios com narração por voz (gravação pelo microfone → transcrição → revisão → salvar, com exportação em PDF). O diálogo **Meu perfil**, na barra lateral, permite trocar o nome e a senha, e há tema claro e escuro. Capturas de todas as telas estão em [`PrintsTelas/`](PrintsTelas/).
+
+**Transcrição de áudio (opcional):** para usar a narração dos relatórios, suba também o transcritor local (na pasta `transcritor/`, porta 8001) seguindo o [transcritor/README.md](transcritor/README.md).
 
 ## Como colocar em produção (VPS + HTTPS)
 
-Guia completo passo a passo — criação da VPS gratuita na Oracle Cloud, DNS, systemd e Caddy (HTTPS automático) — em [`deploy/GUIA_DEPLOY.md`](deploy/GUIA_DEPLOY.md).
+Guia completo passo a passo — criação da VPS gratuita na Oracle Cloud, DNS, systemd e Caddy (HTTPS automático) — em [`deploy/GUIA_DEPLOY.md`](deploy/GUIA_DEPLOY.md). Para atualizar um servidor já configurado, `deploy.ps1` gera o JAR e o envia à VPS de produção, e `deploy-notebook.ps1` faz o mesmo para o ambiente de teste (servidor único, ver [`docs/MIGRACAO_SERVIDOR_UNICO.md`](docs/MIGRACAO_SERVIDOR_UNICO.md)).
 
 ## Como rodar os testes
 
@@ -91,21 +123,24 @@ Pelo terminal — ou use a aba **Testing** do VS Code, explicada acima:
 .\mvnw.cmd test
 ```
 
-Os testes usam o banco em memória H2 — **não precisam de PostgreSQL instalado**.
+São 71 testes, e usam o banco em memória H2 — **não precisam de PostgreSQL instalado**.
 
 **Nota sobre mudanças em enums:** o `ddl-auto=update` do Hibernate cria colunas novas automaticamente, mas **não atualiza** a restrição `CHECK` de uma coluna quando um enum Java ganha um valor novo (ex.: ao adicionar `EM_REVISAO` em `StatusTarefa`). Se isso acontecer com um banco que já existe, o sintoma é um erro 500 do tipo `violates check constraint`. Solução: `ALTER TABLE <tabela> DROP CONSTRAINT <tabela>_<coluna>_check;` no psql/pgAdmin — o Hibernate recria a constraint certa na próxima inicialização.
 
-## Endpoints já implementados
+## Endpoints implementados
 
-### Autenticação (público)
+### Autenticação
 
 | Método | Rota | Descrição |
 |---|---|---|
-| POST | `/api/autenticacao/cadastro` | Cria conta — corpo: `{ "nome", "email", "senha" }` |
-| POST | `/api/autenticacao/login` | Login — corpo: `{ "email", "senha" }`; devolve `{ "token" }` |
-| POST | `/api/autenticacao/esqueci-senha` | Corpo: `{ "email" }`. Sempre responde com a mesma mensagem genérica (evita revelar quais e-mails estão cadastrados) |
-| POST | `/api/autenticacao/redefinir-senha` | Corpo: `{ "token", "novaSenha" }`. Token vem do link recebido por e-mail, válido por 1h e utilizável uma única vez |
-| GET | `/api/autenticacao/token-recuperacao/{token}` | Devolve `{ "email" }` da conta associada a um token válido — usado pela tela de redefinição para mostrar de qual conta a senha está sendo trocada |
+| POST | `/api/autenticacao/cadastro` | Público. Cria conta — corpo: `{ "nome", "email", "senha" }`. A senha precisa ser forte: 8+ caracteres e 3 dos 4 tipos (minúscula, maiúscula, número, símbolo) |
+| POST | `/api/autenticacao/login` | Público. Login — corpo: `{ "email", "senha" }`; devolve `{ "token" }` |
+| POST | `/api/autenticacao/esqueci-senha` | Público. Corpo: `{ "email" }`. Sempre responde com a mesma mensagem genérica (evita revelar quais e-mails estão cadastrados) |
+| POST | `/api/autenticacao/redefinir-senha` | Público. Corpo: `{ "token", "novaSenha" }`. Token vem do link recebido por e-mail, válido por 1h e utilizável uma única vez |
+| GET | `/api/autenticacao/token-recuperacao/{token}` | Público. Devolve `{ "email" }` da conta associada a um token válido — usado pela tela de redefinição para mostrar de qual conta a senha está sendo trocada |
+| GET | `/api/autenticacao/eu` | Exige token. Devolve os dados do usuário logado |
+| PUT | `/api/autenticacao/perfil` | Exige token. Edita o nome — corpo: `{ "nome" }` |
+| PUT | `/api/autenticacao/senha` | Exige token. Troca a senha — corpo: `{ "senhaAtual", "novaSenha" }` (a nova senha também precisa ser forte) |
 
 ### Projetos e membros (exigem `Authorization: Bearer <token>`)
 
@@ -134,12 +169,13 @@ Os testes usam o banco em memória H2 — **não precisam de PostgreSQL instalad
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/api/projetos/{id}/tarefas` | Lista as tarefas do projeto (endpoint do polling do quadro) |
-| POST | `/api/projetos/{id}/tarefas` | Cria tarefa (somente Gestor) — corpo: `{ "titulo", "descricao", "prazo": "2026-08-01", "prioridade": "BAIXA"\|"MEDIA"\|"ALTA", "responsavel": { "id": 2 } }` (prazo, prioridade e responsável opcionais) |
-| PUT | `/api/tarefas/{id}` | Edita título, descrição, prazo, prioridade e responsável (**somente Gestor** — o Membro não edita dados, nem das próprias tarefas) |
-| PUT | `/api/tarefas/{id}/status` | Move de coluna — corpo: `{ "status": "A_FAZER" \| "EM_ANDAMENTO" \| "BLOQUEADO" \| "EM_REVISAO" \| "CONCLUIDO" }`. Concluir ou reabrir uma tarefa é exclusivo do Gestor — o Membro entrega movendo para "Em Revisão" |
+| POST | `/api/projetos/{id}/tarefas` | Cria tarefa (somente Gestor) — corpo: `{ "titulo", "descricao", "prazo": "2026-08-01", "prioridade": "BAIXA"\|"MEDIA"\|"ALTA", "responsaveis": [{ "id": 2 }], "dependencias": [{ "id": 5 }] }` (prazo, prioridade, responsáveis e dependências opcionais) |
+| PUT | `/api/tarefas/{id}` | Edita título, descrição, prazo, prioridade, responsáveis e dependências (**somente Gestor** — o Membro não edita dados, nem das próprias tarefas). Dependências precisam ser do mesmo projeto e não podem formar ciclo |
+| PUT | `/api/tarefas/{id}/status` | Move de coluna — corpo: `{ "status": "A_FAZER" \| "EM_ANDAMENTO" \| "BLOQUEADO" \| "EM_REVISAO" \| "CONCLUIDO" }`. Concluir ou reabrir uma tarefa é exclusivo do Gestor — o Membro entrega movendo para "Em Revisão". Uma tarefa só sai de "A Fazer" quando todas as suas dependências estiverem concluídas |
 | DELETE | `/api/tarefas/{id}` | Exclui tarefa (somente Gestor) |
+| GET | `/api/tarefas/{id}/historico` | Histórico de atividade da tarefa (criação, edições e mudanças de coluna). Só leitura: os registros são gerados automaticamente |
 
-**Permissões no Kanban:** somente o Gestor cria, edita o conteúdo e exclui tarefas, e só ele conclui ou reabre; Membro **apenas movimenta** (arrasta) as tarefas atribuídas a ele entre as colunas — não edita título/descrição/prazo/prioridade/responsável, mesmo das próprias tarefas; Observador só visualiza. Projeto encerrado fica somente leitura.
+**Permissões no Kanban:** somente o Gestor cria, edita o conteúdo e exclui tarefas, e só ele conclui ou reabre; Membro **apenas movimenta** (arrasta) as tarefas em que é um dos responsáveis entre as colunas — não edita título/descrição/prazo/prioridade/responsáveis, mesmo das próprias tarefas; Observador só visualiza. Projeto encerrado fica somente leitura.
 
 ### Comentários e anexos na tarefa — a devolutiva (exigem `Authorization: Bearer <token>`)
 
@@ -168,6 +204,7 @@ Os testes usam o banco em memória H2 — **não precisam de PostgreSQL instalad
 | POST | `/api/projetos/{id}/transcricoes` | Envia um áudio (`multipart/form-data`, campo `audio`) e recebe `{ "texto": "..." }` para revisar |
 | POST | `/api/projetos/{id}/relatorios` | Gera um relatório do estado atual do projeto — corpo opcional: `{ "transcricaoAudio": "texto já revisado" }` |
 | GET | `/api/projetos/{id}/relatorios` | Lista os relatórios do projeto (qualquer membro pode ler) |
+| GET | `/api/relatorios/{id}/pdf` | Baixa o relatório em PDF |
 
 **Configuração necessária:** a transcrição roda **localmente**, sem API externa — suba o [transcritor](transcritor/README.md) (um servidor Python com o Whisper, na porta 8001) junto com o Kanvox. Sem ele rodando, a transcrição responde com um erro amigável — o resto do sistema continua funcionando normalmente (RNF-03).
 
